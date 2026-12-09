@@ -1,0 +1,28 @@
+{
+  "manifest_version": 3,
+  "name": "PromptBridge Browser Connector",
+  "version": "1.0.4",
+  "description": "Connects your PromptBridge website directly to your open ChatGPT, Claude AI, Meta AI, and custom AI website tabs without API keys.",
+  "permissions": [
+    "tabs",
+    "scripting"
+  ],
+  "host_permissions": [
+    "https://*/*",
+    "http://*/*"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://*/*",
+        "http://*/*"
+      ],
+      "js": ["bridge.js"],
+      "run_at": "document_idle",
+      "all_frames": true
+    }
+  ]
+}

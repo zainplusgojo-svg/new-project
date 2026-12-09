@@ -1,0 +1,8 @@
+{
+  "name": "PromptBridge",
+  "description": "Upload and manage AI platform URLs, broadcast a single prompt to all active AI channels at once, and compare every response side by side.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
