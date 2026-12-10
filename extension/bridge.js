@@ -7,7 +7,7 @@
     return;
   }
 
-  const EXTENSION_VERSION = '1.0.4';
+  const EXTENSION_VERSION = '1.0.6';
   let port = null;
   let tornDown = false;
 
@@ -60,7 +60,7 @@
       type: 'PROMPTBRIDGE_EXTENSION_INVALIDATED',
       runId: typeof runId === 'string' ? runId : undefined,
       error:
-        'Browser Connector was updated or reloaded. Refresh this page once (F5) to reconnect.',
+        'Browser Connector was updated or reloaded. Click Refresh Page once to reconnect.',
     });
   }
 
@@ -110,6 +110,78 @@
     }
   }
 
+  function forwardToExtension(messagePayload, runId) {
+    if (!hasValidRuntime()) {
+      cleanupInvalidated(runId);
+      return;
+    }
+
+    const activePort = ensurePort();
+    if (activePort) {
+      try {
+        activePort.postMessage(messagePayload);
+        postToPage({
+          type: 'PROMPTBRIDGE_DISPATCH_ACK',
+          runId,
+        });
+        return;
+      } catch {
+        port = null;
+      }
+    }
+
+    if (!hasValidRuntime()) {
+      cleanupInvalidated(runId);
+      return;
+    }
+
+    try {
+      chrome.runtime.sendMessage(messagePayload, (reply) => {
+        try {
+          if (!hasValidRuntime()) {
+            cleanupInvalidated(runId);
+            return;
+          }
+          if (chrome.runtime.lastError) {
+            postToPage({
+              type: 'PROMPTBRIDGE_DISPATCH_ERROR',
+              runId,
+              error: chrome.runtime.lastError.message,
+            });
+            return;
+          }
+          if (reply && reply.error) {
+            postToPage({
+              type: 'PROMPTBRIDGE_DISPATCH_ERROR',
+              runId,
+              error: reply.error,
+            });
+            return;
+          }
+          postToPage({
+            type: 'PROMPTBRIDGE_DISPATCH_ACK',
+            runId,
+          });
+        } catch {
+          cleanupInvalidated(runId);
+        }
+      });
+    } catch (err) {
+      if (!hasValidRuntime()) {
+        cleanupInvalidated(runId);
+      } else {
+        postToPage({
+          type: 'PROMPTBRIDGE_DISPATCH_ERROR',
+          runId,
+          error:
+            err instanceof Error
+              ? err.message
+              : 'Extension connection lost. Refresh page.',
+        });
+      }
+    }
+  }
+
   function onWindowMessage(event) {
     if (event.source !== window) return;
     const data = event.data;
@@ -126,88 +198,28 @@
     }
 
     if (data.type === 'PROMPTBRIDGE_DISPATCH') {
-      if (!hasValidRuntime()) {
-        cleanupInvalidated(data.runId);
-        return;
-      }
+      forwardToExtension(
+        {
+          type: 'DISPATCH_PROMPT',
+          runId: data.runId,
+          prompt: data.prompt,
+          channels: data.channels,
+        },
+        data.runId,
+      );
+      return;
+    }
 
-      const activePort = ensurePort();
-      if (activePort) {
-        try {
-          activePort.postMessage({
-            type: 'DISPATCH_PROMPT',
-            runId: data.runId,
-            prompt: data.prompt,
-            channels: data.channels,
-          });
-          postToPage({
-            type: 'PROMPTBRIDGE_DISPATCH_ACK',
-            runId: data.runId,
-          });
-          return;
-        } catch {
-          port = null;
-        }
-      }
-
-      if (!hasValidRuntime()) {
-        cleanupInvalidated(data.runId);
-        return;
-      }
-
-      try {
-        chrome.runtime.sendMessage(
-          {
-            type: 'DISPATCH_PROMPT',
-            runId: data.runId,
-            prompt: data.prompt,
-            channels: data.channels,
-          },
-          (reply) => {
-            try {
-              if (!hasValidRuntime()) {
-                cleanupInvalidated(data.runId);
-                return;
-              }
-              if (chrome.runtime.lastError) {
-                postToPage({
-                  type: 'PROMPTBRIDGE_DISPATCH_ERROR',
-                  runId: data.runId,
-                  error: chrome.runtime.lastError.message,
-                });
-                return;
-              }
-              if (reply && reply.error) {
-                postToPage({
-                  type: 'PROMPTBRIDGE_DISPATCH_ERROR',
-                  runId: data.runId,
-                  error: reply.error,
-                });
-                return;
-              }
-              postToPage({
-                type: 'PROMPTBRIDGE_DISPATCH_ACK',
-                runId: data.runId,
-              });
-            } catch {
-              cleanupInvalidated(data.runId);
-            }
-          },
-        );
-      } catch (err) {
-        if (!hasValidRuntime()) {
-          cleanupInvalidated(data.runId);
-        } else {
-          postToPage({
-            type: 'PROMPTBRIDGE_DISPATCH_ERROR',
-            runId: data.runId,
-            error:
-              err instanceof Error
-                ? err.message
-                : 'Extension connection lost. Refresh page.',
-          });
-        }
-      }
+    if (data.type === 'PROMPTBRIDGE_POLL_LATEST') {
+      forwardToExtension(
+        {
+          type: 'POLL_LATEST_REPLY',
+          runId: data.runId,
+          prompt: data.prompt,
+          channels: data.channels,
+        },
+        data.runId,
+      );
     }
   }
 

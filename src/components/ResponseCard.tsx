@@ -6,6 +6,7 @@ import {
   RotateCw,
   AlertCircle,
   ClipboardPaste,
+  RefreshCw,
 } from 'lucide-react';
 import type { AiChannel, ChannelResponse } from '../lib/channels';
 import { ProviderMark } from './ProviderMark';
@@ -18,6 +19,7 @@ interface ResponseCardProps {
   extensionConnected: boolean;
   activePrompt?: string;
   onRetryChannel: (channel: AiChannel) => void;
+  onRefreshReply?: (channel: AiChannel) => void;
   onSaveManualAnswer: (channel: AiChannel, answerText: string) => void;
 }
 
@@ -28,6 +30,7 @@ export function ResponseCard({
   extensionConnected,
   activePrompt,
   onRetryChannel,
+  onRefreshReply,
   onSaveManualAnswer,
 }: ResponseCardProps) {
   const [copied, setCopied] = useState(false);
@@ -78,8 +81,8 @@ export function ResponseCard({
       data-testid={`response-card-${channel.id}`}
       className="flex flex-col rounded-xl border border-slate-200 bg-white"
     >
-      <header className="flex items-start justify-between gap-3 border-b border-slate-100 px-4 py-3.5">
-        <div className="flex min-w-0 items-center gap-3">
+      <header className="flex flex-wrap items-start justify-between gap-x-3 gap-y-2 border-b border-slate-100 px-4 py-3.5">
+        <div className="flex min-w-[180px] flex-1 items-center gap-3">
           <ProviderMark provider={channel.provider} name={channel.name} />
           <div className="min-w-0">
             <h3 className="truncate text-sm font-semibold text-slate-900">
@@ -101,7 +104,20 @@ export function ResponseCard({
           </div>
         </div>
 
-        <div className="flex items-center gap-1 shrink-0">
+        <div className="ml-auto flex shrink-0 flex-wrap items-center gap-1">
+          {extensionConnected && onRefreshReply && channel.mode === 'browser-bridge' && !isLoading && (
+            <button
+              type="button"
+              onClick={() => onRefreshReply(channel)}
+              aria-label={`Check latest reply from ${channel.name}`}
+              title="Pull latest finished answer from this open tab without re-sending"
+              className="inline-flex h-8 items-center gap-1 rounded-md px-2 text-xs font-medium text-slate-600 transition-colors hover:bg-slate-100 hover:text-slate-900 whitespace-nowrap"
+            >
+              <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Check Reply</span>
+            </button>
+          )}
+
           {response?.status === 'success' && response.answer && (
             <button
               type="button"

@@ -94,13 +94,32 @@ export default function App() {
   }, [channels]);
 
   useEffect(() => {
+    const trimmedHistory = history.slice(0, 25);
     try {
       localStorage.setItem(
         HISTORY_STORAGE_KEY,
-        JSON.stringify(history.slice(0, 25)),
+        JSON.stringify(trimmedHistory),
       );
     } catch {
-      // Ignore quota errors
+      try {
+        const compacted = trimmedHistory.slice(0, 8).map((run, idx) =>
+          idx === 0
+            ? run
+            : {
+                ...run,
+                results: run.results.map((r) => ({
+                  ...r,
+                  answer: r.answer.replace(
+                    /!\[([^\]]*)\]\(data:image\/[^)]+\)/g,
+                    '[Image omitted from older history]',
+                  ),
+                })),
+              },
+        );
+        localStorage.setItem(HISTORY_STORAGE_KEY, JSON.stringify(compacted));
+      } catch {
+        // Ignore remaining storage quota limits
+      }
     }
   }, [history]);
 
@@ -416,8 +435,8 @@ export default function App() {
               mode: ch.mode,
               status: 'error',
               answer: existing?.answer || '',
-              errorMessage: `No reply received from ${ch.name} within 75s. Update extension to v${LATEST_EXTENSION_VERSION}, open ${ch.hostname} to make sure you are signed in, and click Retry.`,
-              latencyMs: 75000,
+              errorMessage: `No reply received from ${ch.name} within 135s. Update extension to v${LATEST_EXTENSION_VERSION}, open ${ch.hostname} to check if it finished, and click Check Reply or Retry.`,
+              latencyMs: 135000,
             };
             const hasExisting = Boolean(existing);
             return {
@@ -430,7 +449,7 @@ export default function App() {
             };
           }),
         );
-      }, 75000);
+      }, 135000);
     }
   };
 
@@ -568,6 +587,88 @@ export default function App() {
       {
         type: 'PROMPTBRIDGE_DISPATCH',
         runId: currentRun.id,
+        prompt: targetPrompt,
+        channels: [
+          {
+            id: channel.id,
+            name: channel.name,
+            url: channel.url,
+            provider: channel.provider,
+          },
+        ],
+      },
+      window.location.origin && window.location.origin !== 'null'
+        ? window.location.origin
+        : '*',
+    );
+  };
+
+  const handleRefreshChannelReply = (channel: AiChannel) => {
+    if (!extensionConnected) return;
+
+    const targetRunId = currentRun?.id ?? `run_${Date.now().toString(36)}_poll`;
+    const targetPrompt = currentRun?.prompt || prompt.trim();
+
+    if (!currentRun) {
+      const pollRun: PromptRun = {
+        id: targetRunId,
+        prompt: targetPrompt || '(Latest tab reply)',
+        createdAt: Date.now(),
+        results: [
+          {
+            channelId: channel.id,
+            channelName: channel.name,
+            url: channel.url,
+            provider: channel.provider,
+            mode: channel.mode,
+            status: 'streaming',
+            statusNote: `Reading latest answer from ${channel.name} tab...`,
+            answer: '',
+            latencyMs: 0,
+          },
+        ],
+      };
+      activeRunIdRef.current = targetRunId;
+      setHistory((prev) => [pollRun, ...prev].slice(0, 25));
+      setSelectedRunId(targetRunId);
+    } else {
+      setHistory((prev) =>
+        prev.map((run) => {
+          if (run.id !== targetRunId) return run;
+          const prevRes = run.results.find((r) => r.channelId === channel.id);
+          const nextRes: ChannelResponse = {
+            channelId: channel.id,
+            channelName: channel.name,
+            url: channel.url,
+            provider: channel.provider,
+            mode: channel.mode,
+            status: 'streaming',
+            statusNote: `Checking latest answer in ${channel.name} tab...`,
+            answer: prevRes?.answer || '',
+            latencyMs: 0,
+          };
+          const exists = Boolean(prevRes);
+          return {
+            ...run,
+            results: exists
+              ? run.results.map((r) =>
+                  r.channelId === channel.id ? nextRes : r,
+                )
+              : [...run.results, nextRes],
+          };
+        }),
+      );
+    }
+
+    setLoadingChannelIds((prev) =>
+      prev.includes(channel.id) ? prev : [...prev, channel.id],
+    );
+    scheduleTimeouts(targetRunId, [channel]);
+    scheduleDispatchAckCheck(targetRunId, [channel]);
+    window.postMessage(
+      {
+        type: 'PROMPTBRIDGE_POLL_LATEST',
+        runId: targetRunId,
         prompt: targetPrompt,
         channels: [
           {
@@ -893,6 +994,7 @@ export default function App() {
                       extensionConnected={extensionConnected}
                       activePrompt={currentRun?.prompt || prompt.trim()}
                       onRetryChannel={handleRetryChannel}
+                      onRefreshReply={handleRefreshChannelReply}
                       onSaveManualAnswer={handleSaveManualAnswer}
                     />
                   );
